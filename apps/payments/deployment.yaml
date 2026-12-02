@@ -17,6 +17,7 @@ spec:
         app.kubernetes.io/name: payments
         app.kubernetes.io/part-of: shop
     spec:
+      serviceAccountName: payments
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 45
       securityContext:
@@ -27,8 +28,8 @@ spec:
           type: RuntimeDefault
       containers:
         - name: payments
-          image: shop/payments:local
-          imagePullPolicy: Never
+          image: 111122223333.dkr.ecr.ap-south-1.amazonaws.com/shop/payments:sha-cce6fda
+          imagePullPolicy: IfNotPresent
           ports:
             - name: http
               containerPort: 8080
@@ -47,8 +48,8 @@ spec:
             requests:
               cpu: 50m
               memory: 32Mi
-            limits: 
-              cpu: 500m 
+            limits:
+              cpu: 500m
               memory: 64Mi
           securityContext:
             allowPrivilegeEscalation: false
@@ -62,21 +63,5 @@ spec:
           labelSelector:
             matchLabels:
               app.kubernetes.io/name: payments
-           
----
-
-apiVersion: v1
-kind: Service
-metadata:
-  name: payments
-  namespace: shop
-  labels:
-    app.kubernetes.io/name: payments
-    app.kubernetes.io/part-of: shop
-spec:
-  selector:
-    app.kubernetes.io/name: payments
-  ports:
-    - name: http
-      port: 8080
-      targetPort: http
+          matchLabelKeys:
+            - pod-template-hash
