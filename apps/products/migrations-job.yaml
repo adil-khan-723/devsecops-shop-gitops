@@ -1,0 +1,72 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: products-migrations
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: products-migrations
+    app.kubernetes.io/part-of: shop
+spec:
+  backoffLimit: 2
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: products-migrations
+        app.kubernetes.io/part-of: shop
+    spec:
+      serviceAccountName: products-migrations
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: flyway
+          image: 111122223333.dkr.ecr.ap-south-1.amazonaws.com/shop/products-migrations:sha-ea54987
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: shop-settings
+          env:
+            - name: FLYWAY_USER
+              value: products_owner
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              FLYWAY_URL="jdbc:postgresql://$DB_HOST:$DB_PORT/products?sslmode=$DB_SSL_MODE"
+              if [ -n "${DB_SSL_ROOT_CERT_FILE:-}" ]; then FLYWAY_URL="$FLYWAY_URL&sslrootcert=$DB_SSL_ROOT_CERT_FILE"; fi
+              export FLYWAY_URL
+              if [ "$DB_AUTH_MODE" != password ]; then
+                echo "DB_AUTH_MODE=$DB_AUTH_MODE: IAM login for migrations is added in P5.4" >&2
+                exit 1
+              fi
+              FLYWAY_PASSWORD="$(cat /run/secrets/db/password)"; export FLYWAY_PASSWORD
+              exec flyway migrate
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 1000m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: db-password
+              mountPath: /run/secrets/db
+              readOnly: true
+      volumes:
+        - name: db-password
+          secret:
+            secretName: products-owner
+            optional: true
+            defaultMode: 0440
