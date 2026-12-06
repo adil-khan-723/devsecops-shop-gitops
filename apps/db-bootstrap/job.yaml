@@ -1,0 +1,88 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: db-bootstrap
+  namespace: shop
+  labels:
+    app.kubernetes.io/name: db-bootstrap
+    app.kubernetes.io/part-of: shop
+spec:
+  backoffLimit: 4
+  activeDeadlineSeconds: 300
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db-bootstrap
+        app.kubernetes.io/part-of: shop
+    spec:
+      serviceAccountName: db-bootstrap
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: db-bootstrap
+          image: 111122223333.dkr.ecr.ap-south-1.amazonaws.com/shop/db-bootstrap:sha-ea54987
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - configMapRef:
+                name: shop-settings
+          command: ["sh", "-c"]
+          args:
+            - |
+              set -eu
+              export PGHOST="$DB_HOST" PGPORT="$DB_PORT" PGSSLMODE="$DB_SSL_MODE"
+              if [ -n "${DB_SSL_ROOT_CERT_FILE:-}" ]; then export PGSSLROOTCERT="$DB_SSL_ROOT_CERT_FILE"; fi
+              PGPASSWORD="$(cat /run/secrets/db/postgres)"; export PGPASSWORD
+              if [ "$DB_AUTH_MODE" = password ]; then
+                PRODUCTS_OWNER_PASSWORD="$(cat /run/secrets/db/products_owner)"; export PRODUCTS_OWNER_PASSWORD
+                PRODUCTS_APP_PASSWORD="$(cat /run/secrets/db/products_app)"; export PRODUCTS_APP_PASSWORD
+                ORDERS_OWNER_PASSWORD="$(cat /run/secrets/db/orders_owner)"; export ORDERS_OWNER_PASSWORD
+                ORDERS_APP_PASSWORD="$(cat /run/secrets/db/orders_app)"; export ORDERS_APP_PASSWORD
+              fi
+              exec psql -U postgres -d postgres -X -q -v ON_ERROR_STOP=1 -v auth_mode="$DB_AUTH_MODE" -f /bootstrap/bootstrap.sql
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: db-passwords
+              mountPath: /run/secrets/db
+              readOnly: true
+      volumes:
+        - name: db-passwords
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: postgres
+                  items: [{key: password, path: postgres}]
+              - secret:
+                  name: products-owner
+                  optional: true
+                  items: [{key: password, path: products_owner}]
+              - secret:
+                  name: products-app
+                  optional: true
+                  items: [{key: password, path: products_app}]
+              - secret:
+                  name: orders-owner
+                  optional: true
+                  items: [{key: password, path: orders_owner}]
+              - secret:
+                  name: orders-app
+                  optional: true
+                  items: [{key: password, path: orders_app}]
